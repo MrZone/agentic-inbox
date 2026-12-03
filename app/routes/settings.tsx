@@ -3,7 +3,7 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import { Badge, Button, Input, Loader, Switch, useKumoToastManager } from "@cloudflare/kumo";
-import { RobotIcon, ArrowCounterClockwiseIcon, ProhibitIcon, TrashIcon } from "@phosphor-icons/react";
+import { RobotIcon, ArrowCounterClockwiseIcon, BellIcon, ProhibitIcon, TrashIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
@@ -21,6 +21,7 @@ export default function SettingsRoute() {
 	const [displayName, setDisplayName] = useState("");
 	const [agentPrompt, setAgentPrompt] = useState("");
 	const [autoDraftEnabled, setAutoDraftEnabled] = useState(true);
+	const [feishuNotificationsEnabled, setFeishuNotificationsEnabled] = useState(false);
 	const [blockedSenders, setBlockedSenders] = useState<string[]>([]);
 	const [newBlockedSender, setNewBlockedSender] = useState("");
 	const [isSaving, setIsSaving] = useState(false);
@@ -30,6 +31,7 @@ export default function SettingsRoute() {
 			setDisplayName(mailbox.settings?.fromName || mailbox.name || "");
 			setAgentPrompt(mailbox.settings?.agentSystemPrompt || "");
 			setAutoDraftEnabled(mailbox.settings?.autoDraftEnabled !== false);
+			setFeishuNotificationsEnabled(mailbox.settings?.feishuNotificationsEnabled === true);
 			setBlockedSenders(mailbox.settings?.blockedSenders || []);
 		}
 	}, [mailbox]);
@@ -42,6 +44,7 @@ export default function SettingsRoute() {
 			fromName: displayName,
 			agentSystemPrompt: agentPrompt.trim() || undefined,
 			autoDraftEnabled,
+			feishuNotificationsEnabled,
 			blockedSenders,
 		};
 		try {
@@ -110,6 +113,27 @@ export default function SettingsRoute() {
 					</div>
 					<p className="text-xs text-kumo-subtle mt-3">
 						When enabled, the AI agent automatically drafts a reply for every incoming email and saves it to the Drafts folder. Turn off to disable all automatic drafting.
+					</p>
+				</div>
+
+				{/* Feishu Notifications */}
+				<div className="rounded-lg border border-kumo-line bg-kumo-base p-5">
+					<div className="flex items-center justify-between gap-3">
+						<div className="flex items-center gap-2">
+							<BellIcon size={16} weight="duotone" className="text-kumo-subtle" />
+							<span id="feishu-notifications-label" className="text-sm font-medium text-kumo-default">
+								Feishu Notifications
+							</span>
+						</div>
+						<Switch
+							aria-labelledby="feishu-notifications-label"
+							aria-describedby="feishu-notifications-description"
+							checked={feishuNotificationsEnabled}
+							onCheckedChange={setFeishuNotificationsEnabled}
+						/>
+					</div>
+					<p id="feishu-notifications-description" className="text-xs text-kumo-subtle mt-3">
+						Notify the configured Feishu group when a new email arrives in this inbox.
 					</p>
 				</div>
 

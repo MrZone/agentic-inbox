@@ -18,7 +18,7 @@ import {
 } from "./lib/email-helpers";
 import { SendEmailRequestSchema } from "./lib/schemas";
 import { handleReplyEmail, handleForwardEmail } from "./routes/reply-forward";
-import { Folders } from "../shared/folders";
+import { Folders, type FolderId } from "../shared/folders";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
 
@@ -396,16 +396,15 @@ async function receiveEmail(event: { raw: ReadableStream; rawSize: number }, env
 
 	const senderAddress = (parsedEmail.from?.address || "").toLowerCase();
 
-	let targetFolder = Folders.INBOX;
+	let targetFolder: FolderId = Folders.INBOX;
+	let settings: Record<string, unknown> | undefined;
 	try {
-		const settingsObjForBlock = await env.BUCKET.get(`mailboxes/${mailboxId}.json`);
-		if (settingsObjForBlock) {
-			const settingsForBlock = await settingsObjForBlock.json<Record<string, unknown>>();
-			const blockedSenders = (settingsForBlock.blockedSenders as string[] | undefined) ?? [];
-			if (blockedSenders.map((s) => s.toLowerCase()).includes(senderAddress)) {
-				targetFolder = Folders.SPAM;
-				console.log(`Blocked sender ${senderAddress}: routing to spam`);
-			}
+		const settingsObj = await env.BUCKET.get(`mailboxes/${mailboxId}.json`);
+		settings = await settingsObj?.json<Record<string, unknown>>();
+		const blockedSenders = (settings?.blockedSenders as string[] | undefined) ?? [];
+		if (blockedSenders.map((s) => s.toLowerCase()).includes(senderAddress)) {
+			targetFolder = Folders.SPAM;
+			console.log(`Blocked sender ${senderAddress}: routing to spam`);
 		}
 	} catch {
 		// Fall through — deliver to inbox
@@ -421,9 +420,7 @@ async function receiveEmail(event: { raw: ReadableStream; rawSize: number }, env
 		thread_id: threadId, message_id: originalMessageId, raw_headers: JSON.stringify(parsedEmail.headers),
 	}, attachmentData);
 
-	// Skip notifying for blocked senders routed to spam — keep the Feishu
-	// channel signal-only. Best-effort: never let this affect email ingestion.
-	if (targetFolder !== Folders.SPAM) {
+	if (targetFolder === Folders.INBOX && settings?.feishuNotificationsEnabled === true) {
 		ctx.waitUntil(
 			notifyFeishuNewEmail(env, {
 				mailboxId,
@@ -436,25 +433,8 @@ async function receiveEmail(event: { raw: ReadableStream; rawSize: number }, env
 		);
 	}
 
-	// Blocked senders are routed to spam and never auto-drafted.
-	// Check whether auto-draft is enabled for this mailbox before triggering the agent.
-	// Default is enabled (true) if the setting is absent.
-	let autoDraftEnabled = targetFolder !== Folders.SPAM;
-	if (autoDraftEnabled) {
-		try {
-			const settingsObj = await env.BUCKET.get(`mailboxes/${mailboxId}.json`);
-			if (settingsObj) {
-				const settings = await settingsObj.json<Record<string, unknown>>();
-				if (settings.autoDraftEnabled === false) {
-					autoDraftEnabled = false;
-				}
-			}
-		} catch {
-			// Fall through — default to enabled
-		}
-	}
-
-	if (autoDraftEnabled) {
+	// Auto-drafting is enabled by default for inbox mail.
+	if (targetFolder === Folders.INBOX && settings?.autoDraftEnabled !== false) {
 		const agentStub = env.EMAIL_AGENT.get(env.EMAIL_AGENT.idFromName(mailboxId));
 		ctx.waitUntil(agentStub.fetch(new Request("https://agents/onNewEmail", {
 			method: "POST", headers: { "Content-Type": "application/json" },
